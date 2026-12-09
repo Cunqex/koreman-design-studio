@@ -139,7 +139,7 @@ export const rooms = {
   list(scope) { return get('rooms', []).filter(r => !scope || r.scope === scope || r.scope === 'all'); },
   async add(name, dataUrl, scope) { const id = 'r' + Date.now().toString(36); await img.put('room:' + id, dataUrl); set('rooms', [...get('rooms', []), { id, name, scope, src: 'idb:room:' + id }]); return id; },
   update(id, patch) { set('rooms', get('rooms', []).map(r => r.id === id ? { ...r, ...patch } : r)); },
-  async remove(id) { set('rooms', get('rooms', []).filter(r => r.id !== id)); await img.del('room:' + id); },
+  async remove(id) { set('rooms', get('rooms', []).filter(r => r.id !== id)); await img.del('room:' + id); await img.del('mask:' + id); },
 };
 
 /* ---------- Back-up ---------- */

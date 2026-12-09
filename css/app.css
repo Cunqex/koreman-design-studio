@@ -174,3 +174,5 @@ dialog::backdrop{background:#000a}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 .note.first{margin:0 0 12px}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.5;cursor:default}

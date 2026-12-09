@@ -103,6 +103,13 @@ export class RoomView {
   }
   setPreset(id) { this.free = null; this.wantFree = false; this.scene = { type: 'preset', id }; this.rug = { x: 0, z: 400, rot: 0 }; }
   setPhoto(img, id) { this.free = null; this.wantFree = true; this.scene = { type: 'photo', img, id }; this.rug = { x: 0, z: 330, rot: 0 }; this.photo = { hor: .35, scale: 1, F: .8 }; const s = 1024 / Math.max(img.width, img.height); this.mask.width = Math.round(img.width * s); this.mask.height = Math.round(img.height * s); this.hasMask = false; this.tool = 'move'; }
+  loadMask(img) { this.mx.clearRect(0, 0, this.mask.width, this.mask.height); this.mx.drawImage(img, 0, 0, this.mask.width, this.mask.height); this.hasMask = true; }
+  // alpha: Uint8-array (255 = staat vóór het kleed) van w × h pixels
+  setMask(alpha, w, h) {
+    const t = document.createElement('canvas'); t.width = w; t.height = h; const x = t.getContext('2d'), d = x.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) d.data[i * 4 + 3] = alpha[i];
+    x.putImageData(d, 0, 0); const m = this.mx; m.clearRect(0, 0, this.mask.width, this.mask.height); m.save(); m.filter = 'blur(1.2px)'; m.drawImage(t, 0, 0, this.mask.width, this.mask.height); m.restore(); this.hasMask = true;
+  }
   clearMask() { this.mx.clearRect(0, 0, this.mask.width, this.mask.height); this.hasMask = false; }
   rect() { const W = this.cv.width, H = this.cv.height, p = this.scene.type === 'photo', iw = p ? this.scene.img.width : VW, ih = p ? this.scene.img.height : VH, r = Math.min(W / iw, H / ih); return { x: (W - iw * r) / 2, y: (H - ih * r) / 2, w: iw * r, h: ih * r, r }; }
   cam() { const R = this.rect(); return this.scene.type === 'photo' ? camera(R.w, R.h, { F: this.photo.F, hor: this.photo.hor, camH: 150 / this.photo.scale }) : camera(R.w, R.h, PCAM); }

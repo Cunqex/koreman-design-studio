@@ -1,7 +1,7 @@
 // De studio: kleuren, pool en materiaal, vorm en maat, ruimteweergave en overzicht
 import { RugEngine, SHAPES, shapePath, loadImage } from './engine.js';
 import { RoomView, PRESETS, presetThumb } from './room.js';
-import { settings, library, MATERIALS, favs, saved, rooms, auth, resolveSrc } from './store.js';
+import { settings, library, MATERIALS, favs, saved, rooms, auth, resolveSrc, img as imgStore } from './store.js';
 import { nearest, validHex, COLORWAYS, hex2rgb, lum } from './color.js';
 import { $, $$, esc, eur, nl, toast, modal, fileToDataUrl, download, slug, confirmBox } from './ui.js';
 
@@ -9,7 +9,7 @@ const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/
 const dec = s => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
 const SIZES = [[170, 240], [200, 300], [250, 350], [300, 400]];
 const TABS = [['kleur', 'Kleuren'], ['pool', 'Pool & materiaal'], ['vorm', 'Vorm & maat'], ['ruimte', 'Ruimte'], ['overzicht', 'Overzicht']];
-let thumbs = null;
+let thumbs = null, segP = null;
 
 export async function mountStudio(root, design, code) {
   const S = settings.get(), lib = library.get(), eng = new RugEngine(), user = auth.current();
@@ -39,7 +39,7 @@ export async function mountStudio(root, design, code) {
     </aside></div>`;
   const top = $('#top'), tcx = top.getContext('2d'), roomCv = $('#room'), wrap = $('#cwrap');
   const room = new RoomView(roomCv, () => draw());
-  room.onEnd = () => { saveCam(); if (st.tab === 'ruimte') tab(); };
+  room.onEnd = () => { saveCam(); if (room.tool !== 'move') saveMask(); else if (st.tab === 'ruimte') tab(); };
   let box = null, raf = 0, needRender = true, alive = true;
 
   /* ---------- renderen ---------- */
@@ -144,7 +144,8 @@ export async function mountStudio(root, design, code) {
         <label class="sl">Schaal van het kleed<input type="range" id="scale" min="20" max="400" value="${room.photo.scale * 100}"></label>
         <label class="sl">Perspectief (lens)<input type="range" id="lens" min="45" max="160" value="${room.photo.F * 100}"></label>`}
         <label class="sl">Schaduw uit de foto<input type="range" id="shade" min="0" max="80" value="${room.shade * 100}"></label>
-        <h2 class="sp">Meubels vóór het kleed</h2><div class="seg sm three"><button data-tool="move" aria-pressed="${room.tool === 'move'}">Verplaatsen</button><button data-tool="brush" aria-pressed="${room.tool === 'brush'}">Markeren</button><button data-tool="erase" aria-pressed="${room.tool === 'erase'}">Gummen</button></div>
+        <h2 class="sp">Meubels vóór het kleed</h2><button class="btn ghost wide" id="automask" ${st.segBusy ? 'disabled' : ''}>${st.segBusy ? 'Bezig met herkennen…' : 'Meubels automatisch herkennen'}</button>
+        <p class="note">De herkenning draait in uw browser; de foto wordt nergens naartoe gestuurd. De eerste keer wordt een model van ongeveer 15 MB opgehaald. Werk het resultaat bij met Markeren en Gummen; het wordt bij de foto bewaard.</p><div class="seg sm three" style="margin-top:12px"><button data-tool="move" aria-pressed="${room.tool === 'move'}">Verplaatsen</button><button data-tool="brush" aria-pressed="${room.tool === 'brush'}">Markeren</button><button data-tool="erase" aria-pressed="${room.tool === 'erase'}">Gummen</button></div>
         <label class="sl">Kwastgrootte<input type="range" id="brush" min="8" max="120" value="${room.brush}"></label><button class="link" id="clrmask">Markering wissen</button>` : '<p class="note">In de voorbeeldkamers ligt het kleed op ware grootte. De ruimte is 6 meter breed.</p>'}
         <div class="acts"><button class="btn ghost" id="rreset">Reset positie</button><button class="btn ghost" id="rsave">Download afbeelding</button></div></div>` : ''}`;
     },
@@ -170,11 +171,32 @@ export async function mountStudio(root, design, code) {
     else if (cfg.shape === 'orig') { const r = design.cm[1] / design.cm[0]; if (w !== cfg.W) h = Math.round(w * r); else w = Math.round(h / r); }
     cfg.W = w; cfg.H = h;
   }
-  async function openPhoto(dataUrl, id) { const im = await loadImage(dataUrl); if (!im) return toast('Deze foto kan niet worden geopend.'); room.setPhoto(im, id); const r = rooms.list().find(x => x.id === id); if (r?.cam) { const { free, shade, ...cam } = r.cam; Object.assign(room.photo, cam); if (free) room.free = free; if (shade != null) room.shade = shade; } st.tab = 'ruimte'; setView('room'); tab(); }
+  async function openPhoto(dataUrl, id) { const im = await loadImage(dataUrl); if (!im) return toast('Deze foto kan niet worden geopend.'); room.setPhoto(im, id); const r = rooms.list().find(x => x.id === id); if (r?.cam) { const { free, shade, ...cam } = r.cam; Object.assign(room.photo, cam); if (free) room.free = free; if (shade != null) room.shade = shade; }
+    try { const m = await imgStore.get('mask:' + id), mi = m && await loadImage(m); if (mi) room.loadMask(mi); } catch { } st.tab = 'ruimte'; setView('room'); tab(); }
   async function upload(file) {
     if (!file || !file.type.startsWith('image/')) return toast('Kies een afbeelding (jpg, png of webp).');
     try { const url = await fileToDataUrl(file, 1800, 'image/jpeg'), n = rooms.list(user.email).filter(r => r.scope === user.email).length + 1, id = await rooms.add('Mijn ruimte ' + n, url, user.email); await openPhoto(url, id); toast('Foto geplaatst. Sleep het kleed naar de juiste plek.'); }
     catch (e) { toast(e.message); }
+  }
+  const saveMask = () => { if (room.scene.type !== 'photo') return; const k = 'mask:' + room.scene.id; (room.hasMask ? imgStore.put(k, room.mask.toDataURL('image/png')) : imgStore.del(k)).catch(() => { }); };
+  // Herkent de vloer met een segmentatiemodel in de browser; alles wat geen vloer is, komt vóór het kleed
+  async function autoMask() {
+    if (st.segBusy || room.scene.type !== 'photo') return; const sceneId = room.scene.id;
+    st.segBusy = true; tab(); toast('Meubels herkennen… dit kan de eerste keer even duren.');
+    try {
+      segP = segP || import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js').then(m => m.pipeline('image-segmentation', 'Xenova/segformer-b0-finetuned-ade-512-512'));
+      const seg = await segP, c = document.createElement('canvas'); c.width = room.mask.width; c.height = room.mask.height; c.getContext('2d').drawImage(room.scene.img, 0, 0, c.width, c.height);
+      const out = await seg(c.toDataURL('image/jpeg', .9)), floors = out.filter(o => /floor|rug|carpet/i.test(o.label || ''));
+      if (!alive || room.scene.id !== sceneId) return;
+      if (!floors.length) throw new Error('nofloor');
+      const w = floors[0].mask.width, h = floors[0].mask.height, a = new Uint8Array(w * h).fill(255); let n = 0;
+      for (const f of floors) { const d = f.mask.data, ch = f.mask.channels || 1; for (let i = 0; i < w * h; i++) if (d[i * ch] > 127 && a[i]) { a[i] = 0; n++; } }
+      if (n < w * h * .03) throw new Error('nofloor');
+      room.setMask(a, w, h); saveMask(); refresh(false); toast('Meubels herkend. Werk het zo nodig bij met Markeren en Gummen.');
+    } catch (e) {
+      if (e.message !== 'nofloor') segP = null; console.warn(e);
+      toast(e.message === 'nofloor' ? 'Er is geen vloer herkend in deze foto. Markeer de meubels met de kwast.' : 'Het herkenningsmodel kon niet worden geladen. Controleer de internetverbinding; in de preview is dit geblokkeerd.');
+    } finally { st.segBusy = false; if (alive && st.tab === 'ruimte') tab(); }
   }
   const saveCam = () => { if (room.scene.type === 'photo') rooms.update(room.scene.id, { cam: { ...room.photo, free: room.free, shade: room.shade } }); };
   function picture() {
@@ -207,7 +229,8 @@ export async function mountStudio(root, design, code) {
     else if (d.preset) { room.setPreset(d.preset); setView('room'); tab(); }
     else if (d.myroom) { const r = rooms.list().find(x => x.id === d.myroom); openPhoto(await resolveSrc(r.src), r.id); }
     else if (d.tool) { room.tool = d.tool; roomCv.style.cursor = d.tool === 'move' ? 'grab' : 'crosshair'; tab(); info(); refresh(false); }
-    else if (b.id === 'clrmask') { room.clearMask(); refresh(false); }
+    else if (b.id === 'clrmask') { room.clearMask(); saveMask(); refresh(false); }
+    else if (b.id === 'automask') autoMask();
     else if (b.id === 'rreset' || b.id === 'fauto') { room.free = null; room.wantFree = b.id === 'rreset' && room.scene.type === 'photo'; room.rug = { x: 0, z: room.scene.type === 'photo' ? 330 : 400, rot: 0 }; saveCam(); tab(); refresh(false); }
     else if (b.id === 'fsmall' || b.id === 'fbig') { room.scaleFree(b.id === 'fbig' ? 1.1 : 1 / 1.1); saveCam(); refresh(false); }
     else if (b.id === 'fturn') { room.turnFree(); saveCam(); refresh(false); }
