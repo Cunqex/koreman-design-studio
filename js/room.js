@@ -98,22 +98,30 @@ export class RoomView {
     this.wp = document.createElement('canvas'); this.wx = this.wp.getContext('2d');
     this.mask = document.createElement('canvas'); this.mx = this.mask.getContext('2d');
     this.scene = { type: 'preset', id: 'woonkamer' }; this.rug = { x: 0, z: 400, rot: 0 };
-    this.photo = { hor: .35, scale: 1, F: .8 }; this.shade = .35; this.tool = 'move'; this.brush = 40; this.handles = true; this.hasMask = false;
+    this.photo = { hor: .35, scale: 1, F: .8 }; this.free = null; this.onEnd = () => { }; this.shade = .12; this.tool = 'move'; this.brush = 40; this.handles = true; this.hasMask = false;
     this._bind();
   }
-  setPreset(id) { this.scene = { type: 'preset', id }; this.rug = { x: 0, z: 400, rot: 0 }; }
-  setPhoto(img, id) { this.scene = { type: 'photo', img, id }; this.rug = { x: 0, z: 330, rot: 0 }; this.photo = { hor: .35, scale: 1, F: .8 }; const s = 1024 / Math.max(img.width, img.height); this.mask.width = Math.round(img.width * s); this.mask.height = Math.round(img.height * s); this.hasMask = false; this.tool = 'move'; }
+  setPreset(id) { this.free = null; this.wantFree = false; this.scene = { type: 'preset', id }; this.rug = { x: 0, z: 400, rot: 0 }; }
+  setPhoto(img, id) { this.free = null; this.wantFree = true; this.scene = { type: 'photo', img, id }; this.rug = { x: 0, z: 330, rot: 0 }; this.photo = { hor: .35, scale: 1, F: .8 }; const s = 1024 / Math.max(img.width, img.height); this.mask.width = Math.round(img.width * s); this.mask.height = Math.round(img.height * s); this.hasMask = false; this.tool = 'move'; }
   clearMask() { this.mx.clearRect(0, 0, this.mask.width, this.mask.height); this.hasMask = false; }
   rect() { const W = this.cv.width, H = this.cv.height, p = this.scene.type === 'photo', iw = p ? this.scene.img.width : VW, ih = p ? this.scene.img.height : VH, r = Math.min(W / iw, H / ih); return { x: (W - iw * r) / 2, y: (H - ih * r) / 2, w: iw * r, h: ih * r, r }; }
   cam() { const R = this.rect(); return this.scene.type === 'photo' ? camera(R.w, R.h, { F: this.photo.F, hor: this.photo.hor, camH: 150 / this.photo.scale }) : camera(R.w, R.h, PCAM); }
+  // Vrije plaatsing: vier hoekpunten (relatief t.o.v. de foto) in plaats van de berekende camera
+  toFree() { if (!this.free && this.dim) { const R = this.rect(); this.free = this.quad(...this.dim).map(p => [(p[0] - R.x) / R.w, (p[1] - R.y) / R.h]); } }
+  scaleFree(f) { if (!this.free) return; const cx = this.free.reduce((a, p) => a + p[0], 0) / 4, cy = this.free.reduce((a, p) => a + p[1], 0) / 4; this.free = this.free.map(p => [cx + (p[0] - cx) * f, cy + (p[1] - cy) * f]); }
+  turnFree() { if (this.free) this.free = [this.free[3], this.free[0], this.free[1], this.free[2]]; }
+  zoom(f) { if (this.free) this.scaleFree(f); else if (this.scene.type === 'photo') this.photo.scale = Math.max(.2, Math.min(4, this.photo.scale * f)); }
   quad(Wcm, Hcm, extra = 0) {
+    if (this.free && this.scene.type === 'photo') { const R = this.rect(); return this.free.map(p => [R.x + p[0] * R.w, R.y + p[1] * R.h, 100]); }
     const cam = this.cam(), R = this.rect(), { x, z, rot } = this.rug, c = Math.cos(rot), s = Math.sin(rot), hw = Wcm / 2 + extra, hh = Hcm / 2 + extra;
     return [[-hw, hh], [hw, hh], [hw, -hh], [-hw, -hh]].map(([lx, lz]) => { const p = cam.project(x + lx * c - lz * s, 0, z + lx * s + lz * c); return [R.x + p[0], R.y + p[1], p[2]]; });
   }
   draw(rug, Wcm, Hcm) {
     this.dim = [Wcm, Hcm]; const { cv, cx, wp, wx } = this, W = cv.width, H = cv.height, R = this.rect(), photo = this.scene.type === 'photo';
     // houd het kleed vóór de camera
-    const reach = Math.hypot(Wcm, Hcm) / 2; if (this.rug.z - reach < 40) this.rug.z = reach + 40;
+    if (photo && this.wantFree && !this.free) { const bw = Math.max(.3, Math.min(.8, .5 * Math.sqrt(Wcm / Hcm))), tw = bw * .72; this.free = [[.5 - tw / 2, .64], [.5 + tw / 2, .64], [.5 + bw / 2, .9], [.5 - bw / 2, .9]]; }
+    this.wantFree = false;
+    const reach = Math.hypot(Wcm, Hcm) / 2; if (!this.free && this.rug.z - reach < 40) this.rug.z = reach + 40;
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#141210'; cx.fillRect(0, 0, W, H);
     cx.save(); cx.beginPath(); cx.rect(R.x, R.y, R.w, R.h); cx.clip();
     if (photo) cx.drawImage(this.scene.img, R.x, R.y, R.w, R.h);
@@ -139,13 +147,14 @@ export class RoomView {
     cx.restore();
     if (this.handles && this.tool === 'move') {
       const h = this.rotHandle(); cx.save(); cx.strokeStyle = 'rgba(255,255,255,.75)'; cx.lineWidth = 1.5; cx.setLineDash([6, 5]); cx.beginPath(); Q.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1])); cx.closePath(); cx.stroke(); cx.setLineDash([]);
+      if (photo) { const d = Math.min(devicePixelRatio || 1, 2); Q.forEach(p => { cx.beginPath(); cx.arc(p[0], p[1], 9 * d, 0, 7); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 2.5 * d; cx.strokeStyle = '#161412'; cx.stroke(); }); }
       if (h) { cx.beginPath(); cx.arc(h[0], h[1], 13, 0, 7); cx.fillStyle = '#fff'; cx.fill(); cx.strokeStyle = '#161412'; cx.lineWidth = 2; cx.beginPath(); cx.arc(h[0], h[1], 6, .6, 5.6); cx.stroke(); }
       cx.restore();
     }
     if (photo && this.tool !== 'move' && this.hasMask) { cx.save(); cx.globalAlpha = .35; cx.drawImage(this._tint(), R.x, R.y, R.w, R.h); cx.restore(); }
   }
   _tint() { const t = this._tc || (this._tc = document.createElement('canvas')); t.width = this.mask.width; t.height = this.mask.height; const x = t.getContext('2d'); x.drawImage(this.mask, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#ff5a3c'; x.fillRect(0, 0, t.width, t.height); return t; }
-  rotHandle() { if (!this.dim) return null; const cam = this.cam(), R = this.rect(), { x, z, rot } = this.rug, lz = -(this.dim[1] / 2 + 28), p = cam.project(x - lz * Math.sin(rot), 0, z + lz * Math.cos(rot)); return p[2] > 5 ? [R.x + p[0], R.y + p[1]] : null; }
+  rotHandle() { if (!this.dim || this.free) return null; const cam = this.cam(), R = this.rect(), { x, z, rot } = this.rug, lz = -(this.dim[1] / 2 + 28), p = cam.project(x - lz * Math.sin(rot), 0, z + lz * Math.cos(rot)); return p[2] > 5 ? [R.x + p[0], R.y + p[1]] : null; }
   _pt(e) { const r = this.cv.getBoundingClientRect(), k = this.cv.width / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; }
   _floor(x, y) { const R = this.rect(); return this.cam().unproject(x - R.x, y - R.y); }
   _paint(x, y) { const R = this.rect(), s = this.mask.width / R.w, m = this.mx; m.save(); m.globalCompositeOperation = this.tool === 'erase' ? 'destination-out' : 'source-over'; m.fillStyle = '#000'; m.beginPath(); m.arc((x - R.x) * s, (y - R.y) * s, this.brush * s * (this.cv.width / this.cv.getBoundingClientRect().width), 0, 7); m.fill(); m.restore(); this.hasMask = true; }
@@ -154,18 +163,24 @@ export class RoomView {
     cv.addEventListener('pointerdown', e => {
       const [x, y] = this._pt(e);
       if (this.scene.type === 'photo' && this.tool !== 'move') { drag = { t: 'paint' }; this._paint(x, y); cv.setPointerCapture(e.pointerId); this.onChange(); return; }
-      const h = this.rotHandle();
-      if (h && Math.hypot(h[0] - x, h[1] - y) < 24 * (cv.width / cv.getBoundingClientRect().width)) drag = { t: 'rot' };
+      const h = this.rotHandle(), k = cv.width / cv.getBoundingClientRect().width, R = this.rect();
+      const ci = this.scene.type === 'photo' && this.dim ? this.quad(...this.dim).findIndex(q => Math.hypot(q[0] - x, q[1] - y) < 26 * k) : -1;
+      if (ci >= 0) { this.toFree(); drag = { t: 'corner', i: ci }; }
+      else if (this.free) drag = { t: 'fmove', x, y, q: this.free.map(q => [...q]) };
+      else if (h && Math.hypot(h[0] - x, h[1] - y) < 24 * k) drag = { t: 'rot' };
       else { const p = this._floor(x, y); if (!p) return; drag = { t: 'move', dx: this.rug.x - p[0], dz: this.rug.z - p[1] }; }
       cv.setPointerCapture(e.pointerId); e.preventDefault();
     });
     cv.addEventListener('pointermove', e => {
       if (!drag) return; const [x, y] = this._pt(e);
       if (drag.t === 'paint') this._paint(x, y);
+      else if (drag.t === 'corner') { const R = this.rect(); this.free[drag.i] = [(x - R.x) / R.w, (y - R.y) / R.h]; }
+      else if (drag.t === 'fmove') { const R = this.rect(), dx = (x - drag.x) / R.w, dy = (y - drag.y) / R.h; this.free = drag.q.map(q => [q[0] + dx, q[1] + dy]); }
       else { const p = this._floor(x, y); if (!p) return; if (drag.t === 'move') { this.rug.x = p[0] + drag.dx; this.rug.z = Math.min(2500, p[1] + drag.dz); } else this.rug.rot = Math.atan2(p[0] - this.rug.x, -(p[1] - this.rug.z)); }
       this.onChange();
     });
-    const end = () => { drag = null; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    const end = () => { if (drag) this.onEnd(); drag = null; };
+    cv.addEventListener('wheel', e => { if (this.scene.type !== 'photo') return; e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.06 : 1 / 1.06); this.onChange(); clearTimeout(this._wt); this._wt = setTimeout(() => this.onEnd(), 400); }, { passive: false }); cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   }
   snapshot(rug, Wcm, Hcm) { const h = this.handles, t = this.tool; this.handles = false; this.tool = 'move'; this.draw(rug, Wcm, Hcm); const R = this.rect(), c = document.createElement('canvas'); c.width = Math.round(R.w); c.height = Math.round(R.h); c.getContext('2d').drawImage(this.cv, -Math.round(R.x), -Math.round(R.y)); this.handles = h; this.tool = t; this.draw(rug, Wcm, Hcm); return c; }
 }

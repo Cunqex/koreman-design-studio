@@ -39,6 +39,7 @@ export async function mountStudio(root, design, code) {
     </aside></div>`;
   const top = $('#top'), tcx = top.getContext('2d'), roomCv = $('#room'), wrap = $('#cwrap');
   const room = new RoomView(roomCv, () => draw());
+  room.onEnd = () => { saveCam(); if (st.tab === 'ruimte') tab(); };
   let box = null, raf = 0, needRender = true, alive = true;
 
   /* ---------- renderen ---------- */
@@ -58,7 +59,7 @@ export async function mountStudio(root, design, code) {
   }
   function draw() { if (!eng.w) return; st.view === 'top' ? drawTop() : room.draw(eng.canvas, cfg.W, cfg.H); }
   function frame() {
-    raf = 0; if (!alive) return;
+    raf = 0; if (!alive || !eng.design) return;
     if (needRender) { needRender = false; const built = eng.build(cfg.shape, cfg.W, cfg.H); eng.render(st.compare ? { ...cfg, zones: defZones().map((z, i) => ({ ...z, pile: cfg.zones[i].pile })) } : cfg); if (built) info(); }
     draw();
   }
@@ -88,7 +89,7 @@ export async function mountStudio(root, design, code) {
     $('#pricebox').innerHTML = S.showPrice ? `<span class="qlab">Prijsindicatie${S.pricesAreDemo ? ' <em>voorbeeldprijzen</em>' : ''}</span><b>${eur(price())}</b><span class="qsub">excl. btw · levertijd ${esc(S.leadTime)}</span>` : `<span class="qlab">Prijs op aanvraag</span><span class="qsub">levertijd ${esc(S.leadTime)}</span>`;
     $('#undo').disabled = !st.undo.length; $('#redo').disabled = !st.redo.length; $('#fav').setAttribute('aria-pressed', favs.get().includes(design.id));
     $('#zreset').hidden = st.zoom === 1; $('#zreset').textContent = Math.round(st.zoom * 100) + '% ×';
-    $('#hint').textContent = st.view === 'top' ? 'Klik op een kleurvlak in het kleed om het te kiezen · scroll om in te zoomen' : room.scene.type === 'photo' && room.tool !== 'move' ? 'Kleur de meubels in die vóór het kleed moeten staan' : 'Sleep het kleed over de vloer · draai met de ronde greep';
+    $('#hint').textContent = st.view === 'top' ? 'Klik op een kleurvlak in het kleed om het te kiezen · scroll om in te zoomen' : room.scene.type === 'photo' && room.tool !== 'move' ? 'Kleur de meubels in die vóór het kleed moeten staan' : room.scene.type === 'photo' ? 'Sleep de hoekpunten naar de vloer · sleep het kleed om te verschuiven · scroll voor grootte' : 'Sleep het kleed over de vloer · draai met de ronde greep';
   }
   const zoneLabel = (z, i) => z.code ? `${z.code} · ${z.cname}` : z.cname === 'Origineel' ? 'Origineel' : z.hex.toUpperCase();
 
@@ -136,10 +137,12 @@ export async function mountStudio(root, design, code) {
         ${mine.map(r => `<button data-myroom="${r.id}" aria-pressed="${st.view === 'room' && ph && cur === r.id}"><img data-src="${r.src}" alt="">${esc(r.name)}<span class="x" data-delroom="${r.id}" title="Verwijderen">×</span></button>`).join('')}
         <label class="upl"><input type="file" id="rfile" accept="image/*" hidden><span>+</span>Eigen foto</label></div>
         <p class="note">Upload een foto van uw eigen ruimte of sleep hem op het beeld. De foto blijft in deze browser.</p></div>
-      ${st.view === 'room' ? `<div class="sect"><h2>Kleed plaatsen</h2><label class="sl">Draaien <output id="roto">${Math.round(room.rug.rot * 180 / Math.PI)}°</output><input type="range" id="rot" min="-180" max="180" value="${Math.round(room.rug.rot * 180 / Math.PI)}"></label>
-        ${ph ? `<label class="sl">Horizon (kijkhoogte)<input type="range" id="hor" min="5" max="60" value="${room.photo.hor * 100}"></label>
-        <label class="sl">Schaal van het kleed<input type="range" id="scale" min="40" max="250" value="${room.photo.scale * 100}"></label>
-        <label class="sl">Perspectief (lens)<input type="range" id="lens" min="45" max="160" value="${room.photo.F * 100}"></label>
+      ${st.view === 'room' ? `<div class="sect"><h2>Kleed plaatsen</h2>
+        ${ph ? `<p class="note first">Sleep de vier witte hoekpunten naar de plek op de vloer waar de hoeken van het kleed moeten komen. Sleep het kleed zelf om het te verschuiven en scroll om het groter of kleiner te maken.</p>` : ''}
+        ${room.free ? `<div class="acts"><button class="btn ghost" id="fsmall">Kleiner</button><button class="btn ghost" id="fbig">Groter</button><button class="btn ghost" id="fturn">Kwartslag draaien</button></div><button class="link" id="fauto">Plaatsen op schaal met camera-instellingen</button>` : `<label class="sl">Draaien <output id="roto">${Math.round(room.rug.rot * 180 / Math.PI)}°</output><input type="range" id="rot" min="-180" max="180" value="${Math.round(room.rug.rot * 180 / Math.PI)}"></label>`}
+        ${ph ? `${room.free ? '' : `<label class="sl">Horizon (kijkhoogte)<input type="range" id="hor" min="5" max="60" value="${room.photo.hor * 100}"></label>
+        <label class="sl">Schaal van het kleed<input type="range" id="scale" min="20" max="400" value="${room.photo.scale * 100}"></label>
+        <label class="sl">Perspectief (lens)<input type="range" id="lens" min="45" max="160" value="${room.photo.F * 100}"></label>`}
         <label class="sl">Schaduw uit de foto<input type="range" id="shade" min="0" max="80" value="${room.shade * 100}"></label>
         <h2 class="sp">Meubels vóór het kleed</h2><div class="seg sm three"><button data-tool="move" aria-pressed="${room.tool === 'move'}">Verplaatsen</button><button data-tool="brush" aria-pressed="${room.tool === 'brush'}">Markeren</button><button data-tool="erase" aria-pressed="${room.tool === 'erase'}">Gummen</button></div>
         <label class="sl">Kwastgrootte<input type="range" id="brush" min="8" max="120" value="${room.brush}"></label><button class="link" id="clrmask">Markering wissen</button>` : '<p class="note">In de voorbeeldkamers ligt het kleed op ware grootte. De ruimte is 6 meter breed.</p>'}
@@ -167,13 +170,13 @@ export async function mountStudio(root, design, code) {
     else if (cfg.shape === 'orig') { const r = design.cm[1] / design.cm[0]; if (w !== cfg.W) h = Math.round(w * r); else w = Math.round(h / r); }
     cfg.W = w; cfg.H = h;
   }
-  async function openPhoto(dataUrl, id) { const im = await loadImage(dataUrl); if (!im) return toast('Deze foto kan niet worden geopend.'); room.setPhoto(im, id); const r = rooms.list().find(x => x.id === id); if (r?.cam) Object.assign(room.photo, r.cam); st.tab = 'ruimte'; setView('room'); tab(); }
+  async function openPhoto(dataUrl, id) { const im = await loadImage(dataUrl); if (!im) return toast('Deze foto kan niet worden geopend.'); room.setPhoto(im, id); const r = rooms.list().find(x => x.id === id); if (r?.cam) { const { free, shade, ...cam } = r.cam; Object.assign(room.photo, cam); if (free) room.free = free; if (shade != null) room.shade = shade; } st.tab = 'ruimte'; setView('room'); tab(); }
   async function upload(file) {
     if (!file || !file.type.startsWith('image/')) return toast('Kies een afbeelding (jpg, png of webp).');
     try { const url = await fileToDataUrl(file, 1800, 'image/jpeg'), n = rooms.list(user.email).filter(r => r.scope === user.email).length + 1, id = await rooms.add('Mijn ruimte ' + n, url, user.email); await openPhoto(url, id); toast('Foto geplaatst. Sleep het kleed naar de juiste plek.'); }
     catch (e) { toast(e.message); }
   }
-  const saveCam = () => { if (room.scene.type === 'photo') rooms.update(room.scene.id, { cam: { ...room.photo } }); };
+  const saveCam = () => { if (room.scene.type === 'photo') rooms.update(room.scene.id, { cam: { ...room.photo, free: room.free, shade: room.shade } }); };
   function picture() {
     if (st.view === 'room') return room.snapshot(eng.canvas, cfg.W, cfg.H);
     const pd = Math.round(Math.max(eng.w, eng.h) * .08), c = document.createElement('canvas'); c.width = eng.w + pd * 2; c.height = eng.h + pd * 2; const x = c.getContext('2d'); x.fillStyle = '#24211e'; x.fillRect(0, 0, c.width, c.height); x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = pd * .4; x.shadowOffsetY = pd * .12; x.drawImage(eng.canvas, pd, pd); return c;
@@ -205,7 +208,9 @@ export async function mountStudio(root, design, code) {
     else if (d.myroom) { const r = rooms.list().find(x => x.id === d.myroom); openPhoto(await resolveSrc(r.src), r.id); }
     else if (d.tool) { room.tool = d.tool; roomCv.style.cursor = d.tool === 'move' ? 'grab' : 'crosshair'; tab(); info(); refresh(false); }
     else if (b.id === 'clrmask') { room.clearMask(); refresh(false); }
-    else if (b.id === 'rreset') { room.rug = { x: 0, z: room.scene.type === 'photo' ? 330 : 400, rot: 0 }; tab(); refresh(false); }
+    else if (b.id === 'rreset' || b.id === 'fauto') { room.free = null; room.wantFree = b.id === 'rreset' && room.scene.type === 'photo'; room.rug = { x: 0, z: room.scene.type === 'photo' ? 330 : 400, rot: 0 }; saveCam(); tab(); refresh(false); }
+    else if (b.id === 'fsmall' || b.id === 'fbig') { room.scaleFree(b.id === 'fbig' ? 1.1 : 1 / 1.1); saveCam(); refresh(false); }
+    else if (b.id === 'fturn') { room.turnFree(); saveCam(); refresh(false); }
     else if (b.id === 'rsave' || b.id === 'png') download(picture().toDataURL('image/jpeg', .92), `koreman-${slug(design.name)}.jpg`);
     else if (b.id === 'share') { try { await navigator.clipboard.writeText(link()); toast('Deellink gekopieerd'); } catch { modal(`<div class="mbody"><h3>Deellink</h3><textarea readonly rows="4">${esc(link())}</textarea><div class="acts"><button class="btn" data-close>Sluiten</button></div></div>`); } }
     else if (b.id === 'sheet') sheet();
@@ -242,7 +247,7 @@ export async function mountStudio(root, design, code) {
     else if (t.id === 'ownhex') { const v = t.value.trim().startsWith('#') ? t.value.trim() : '#' + t.value.trim(); validHex(v) ? setColor(v) : (toast('Vul een hex-code in, bijvoorbeeld #B7A58C.'), tab()); }
     else if (t.id === 'w' || t.id === 'h') change(() => setSize(t.id === 'w' ? +t.value : cfg.W, t.id === 'h' ? +t.value : cfg.H));
     else if (t.id === 'rfile') upload(t.files[0]);
-    else if (['hor', 'scale', 'lens'].includes(t.id)) saveCam();
+    else if (['hor', 'scale', 'lens', 'shade'].includes(t.id)) saveCam();
   });
 
   /* ---------- gebeurtenissen: beeld ---------- */

@@ -172,3 +172,5 @@ dialog::backdrop{background:#000a}
   #print .pp{margin-top:12px}#print .pf{margin-top:18px;font-size:8.5pt;color:#555}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.note.first{margin:0 0 12px}
