@@ -13,6 +13,7 @@ Geen build-stap en geen server: statische bestanden, alle gegevens staan in de b
 ## Demo-accounts
 - Admin: `admin@koreman.nl` / `admin`
 - Gebruiker: `gebruiker@koreman.nl` / `demo`
+- Eigen admin-account: het wachtwoord wordt bij de eerste keer inloggen per browser ingesteld en staat niet in de code
 
 Dit is een prototype: de login is niet beveiligd en wijzigingen gelden alleen voor de browser waarin ze zijn gemaakt.
 

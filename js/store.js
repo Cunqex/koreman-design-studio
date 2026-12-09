@@ -96,15 +96,29 @@ export const library = {
 };
 
 /* ---------- Accounts (mock) ---------- */
+// Wachtwoorden worden alleen als SHA-256-hash bewaard. Dat is geen echte beveiliging: een login zonder server is te omzeilen.
+// Het eigen admin-account heeft geen wachtwoord in de code: het wordt bij de eerste keer inloggen in de browser ingesteld.
 const DEF_USERS = [
-  { email: 'admin@koreman.nl', pw: 'admin', name: 'Koreman Admin', role: 'admin' },
-  { email: 'gebruiker@koreman.nl', pw: 'demo', name: 'Demo Gebruiker', role: 'user' },
+  { email: 'info@koremanmaastricht.nl', setup: true, name: 'Koreman Exclusive Carpets', role: 'admin' },
+  { email: 'admin@koreman.nl', hash: '12ea595c82d053d3dd74208f4666b5e3b36f56ed8ceba31577d2ad4734a499b4', name: 'Demo Admin', role: 'admin' },
+  { email: 'gebruiker@koreman.nl', hash: '273bb5db46f0b6d05f833c0daaa9e08240c676b11dc907113895b9b2ffdd05a4', name: 'Demo Gebruiker', role: 'user' },
 ];
+export async function hashPw(email, pw) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(email).trim().toLowerCase() + ':' + pw));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
 export const auth = {
   users() { return get('users', DEF_USERS); },
   saveUsers(u) { set('users', u); },
   current() { const e = get('session', null); return e ? this.users().find(u => u.email === e) || null : null; },
-  login(email, pw) { const u = this.users().find(u => u.email.toLowerCase() === String(email).trim().toLowerCase() && u.pw === pw); if (u) set('session', u.email); return u || null; },
+  needsSetup(email) { const e = String(email).trim().toLowerCase(); return this.users().some(u => u.email.toLowerCase() === e && u.setup); },
+  async login(email, pw) {
+    const e = String(email).trim().toLowerCase(), h = await hashPw(e, pw), us = this.users(), u = us.find(x => x.email.toLowerCase() === e);
+    if (!u) return null;
+    if (u.setup) { if (pw.length < 8) return null; this.saveUsers(us.map(x => x === u ? { ...x, setup: false, hash: h } : x)); }
+    else if (u.hash !== h) return null;
+    set('session', u.email); return u;
+  },
   logout() { localStorage.removeItem(P + 'session'); },
 };
 

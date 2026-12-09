@@ -31,16 +31,18 @@ function login() {
   <form class="lform" id="lf"><h1>Inloggen</h1>
     <label>E-mailadres<input name="email" type="email" required autocomplete="username"></label>
     <label>Wachtwoord<input name="pw" type="password" required autocomplete="current-password"></label>
+    <p class="note" id="lset" hidden>Eerste keer op dit apparaat: het wachtwoord dat u nu invult (minimaal 8 tekens) wordt uw wachtwoord in deze browser.</p>
     <p class="err" id="lerr" hidden>Deze combinatie van e-mailadres en wachtwoord klopt niet.</p>
     <button class="btn">Inloggen</button>
     <div class="demo"><span>Demo-accounts</span>
-      <button type="button" class="btn ghost" data-demo="admin@koreman.nl|admin">Verder als admin</button>
-      <button type="button" class="btn ghost" data-demo="gebruiker@koreman.nl|demo">Verder als gebruiker</button>
+      <button type="button" class="btn ghost" data-demo="admin@koreman.nl|admin">Verder als demo-admin</button>
+      <button type="button" class="btn ghost" data-demo="gebruiker@koreman.nl|demo">Verder als demo-gebruiker</button>
       <p>Dit is een prototype: accounts en gegevens staan alleen in deze browser en zijn niet beveiligd.</p></div>
   </form></div>`;
   const done = u => { if (u) go('/collectie'); else $('#lerr').hidden = false; };
-  $('#lf').onsubmit = e => { e.preventDefault(); const f = new FormData(e.target); done(auth.login(f.get('email'), f.get('pw'))); };
-  $$('[data-demo]').forEach(b => b.onclick = () => { const [e, p] = b.dataset.demo.split('|'); done(auth.login(e, p)); });
+  $('#lf').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); done(await auth.login(f.get('email'), f.get('pw'))); };
+  $('#lf').email.oninput = e => { const s = auth.needsSetup(e.target.value); $('#lset').hidden = !s; $('#lerr').hidden = true; };
+  $$('[data-demo]').forEach(b => b.onclick = async () => { const [e, p] = b.dataset.demo.split('|'); done(await auth.login(e, p)); });
 }
 
 function catalogue() {

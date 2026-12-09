@@ -1,5 +1,5 @@
 // Beheer (alleen admin): ontwerpen, kleurenpalet, instellingen, gebruikers en back-up
-import { designs, library, settings, auth, rooms, MATERIALS, exportAll, importAll, resetAll, resolveSrc } from './store.js';
+import { designs, library, settings, auth, hashPw, rooms, MATERIALS, exportAll, importAll, resetAll, resolveSrc } from './store.js';
 import { extractColors, loadImage } from './engine.js';
 import { validHex } from './color.js';
 import { $, $$, esc, toast, modal, confirmBox, fileToDataUrl, download } from './ui.js';
@@ -47,9 +47,9 @@ export function mountAdmin(root) {
     },
     gebruikers() {
       const us = auth.users(), me = auth.current().email;
-      return `<p class="note">Proefaccounts voor dit prototype. Wachtwoorden staan onversleuteld in de browser; gebruik geen echte wachtwoorden.</p>
-      <div class="tablewrap"><table class="atab"><thead><tr><th>Naam</th><th>E-mail</th><th>Rol</th><th>Wachtwoord</th><th></th></tr></thead><tbody>${us.map((u, i) => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${u.role === 'admin' ? 'Admin' : 'Gebruiker'}</td><td><code>${esc(u.pw)}</code></td><td class="ract">${u.email === me ? '<span class="mute">u bent dit</span>' : `<button class="link danger" data-delu="${i}">Verwijderen</button>`}</td></tr>`).join('')}</tbody></table></div>
-      <form class="addrow" id="addu"><input name="name" placeholder="Naam" required><input name="email" type="email" placeholder="E-mail" required><input name="pw" placeholder="Wachtwoord" required><select name="role" aria-label="Rol"><option value="user">Gebruiker</option><option value="admin">Admin</option></select><button class="btn">Account toevoegen</button></form>`;
+      return `<p class="note">Proefaccounts voor dit prototype. Wachtwoorden worden alleen als hash in deze browser bewaard, maar een login zonder server is geen echte beveiliging.</p>
+      <div class="tablewrap"><table class="atab"><thead><tr><th>Naam</th><th>E-mail</th><th>Rol</th><th></th></tr></thead><tbody>${us.map((u, i) => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${u.role === 'admin' ? 'Admin' : 'Gebruiker'}</td><td class="ract">${u.email === me ? '<span class="mute">u bent dit</span>' : `<button class="link danger" data-delu="${i}">Verwijderen</button>`}</td></tr>`).join('')}</tbody></table></div>
+      <form class="addrow" id="addu"><input name="name" placeholder="Naam" required><input name="email" type="email" placeholder="E-mail" required><input name="pw" type="password" placeholder="Wachtwoord" required autocomplete="new-password"><select name="role" aria-label="Rol"><option value="user">Gebruiker</option><option value="admin">Admin</option></select><button class="btn">Account toevoegen</button></form>`;
     },
     backup() {
       return `<div class="setform"><fieldset><legend>Back-up</legend><p class="mute">Alles wat u hier invoert (ontwerpen, kleuren, instellingen, accounts, opgeslagen ontwerpen) staat in deze browser. Download een back-up om het op een andere computer in te lezen.</p>
@@ -113,10 +113,10 @@ export function mountAdmin(root) {
     else if (t.id === 'roomf' && t.files[0]) { try { await rooms.add(t.files[0].name.replace(/\.[^.]+$/, ''), await fileToDataUrl(t.files[0], 1800, 'image/jpeg'), 'all'); draw(); toast('Ruimte toegevoegd'); } catch (er) { toast(er.message); } }
     else if (t.id === 'bimp' && t.files[0]) { try { await importAll(await t.files[0].text()); toast('Back-up ingelezen'); draw(); } catch (er) { toast(er.message || 'Dit bestand kan niet worden ingelezen.'); } }
   });
-  root.addEventListener('submit', e => {
+  root.addEventListener('submit', async e => {
     const f = e.target; if (!['addc', 'addu', 'setf'].includes(f.id)) return; e.preventDefault(); const v = Object.fromEntries(new FormData(f));
     if (f.id === 'addc') { const l = library.get(); if (l.some(c => c.code.toLowerCase() === v.code.trim().toLowerCase())) return toast('Deze code bestaat al.'); library.set([{ code: v.code.trim(), name: v.name.trim(), hex: v.hex, family: v.family.trim() }, ...l]); draw(); toast('Kleur toegevoegd'); }
-    else if (f.id === 'addu') { const u = auth.users(); if (u.some(x => x.email.toLowerCase() === v.email.toLowerCase())) return toast('Er bestaat al een account met dit e-mailadres.'); auth.saveUsers([...u, { name: v.name.trim(), email: v.email.trim(), pw: v.pw, role: v.role }]); draw(); toast('Account toegevoegd'); }
+    else if (f.id === 'addu') { const u = auth.users(); if (u.some(x => x.email.toLowerCase() === v.email.toLowerCase())) return toast('Er bestaat al een account met dit e-mailadres.'); auth.saveUsers([...u, { name: v.name.trim(), email: v.email.trim(), hash: await hashPw(v.email, v.pw), role: v.role }]); draw(); toast('Account toegevoegd'); }
     else { const prices = {}; Object.keys(MATERIALS).forEach(k => prices[k] = +v['p_' + k] || 0); const pileMin = +v.pileMin, pileMax = Math.max(pileMin + 1, +v.pileMax); settings.set({ showPrice: !!v.showPrice, pricesAreDemo: !!v.pricesAreDemo, prices, minM2: +v.minM2, carvePerM2: +v.carvePerM2, vat: +v.vat, pileMin, pileMax, leadTime: v.leadTime, quoteEmail: v.quoteEmail }); draw(); toast('Instellingen opgeslagen'); }
   });
   draw();
